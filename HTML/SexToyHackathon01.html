@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sex Toy Hackathon – Web Controller</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap');
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: 'Space Mono', monospace;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      background: #1a1a1a;
+      color: #fff;
+      user-select: none;
+      -webkit-user-select: none;
+      overflow: hidden;
+    }
+
+    #status-bar {
+      padding: 12px 20px;
+      background: #111;
+      font-size: 12px;
+      color: #888;
+      border-bottom: 1px solid #333;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    #status-bar .dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: #555;
+      display: inline-block;
+      margin-right: 8px;
+      transition: background 0.3s;
+    }
+
+    #status-bar .dot.connected { background: #0f0; }
+    #status-bar .dot.error { background: #f00; }
+
+    #controls {
+      padding: 16px 20px;
+      background: #111;
+      border-bottom: 1px solid #333;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      font-family: 'Space Mono', monospace;
+      font-size: 12px;
+      padding: 8px 16px;
+      border: 1px solid #555;
+      background: #222;
+      color: #fff;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    button:hover { background: #333; border-color: #888; }
+    button:active { background: #444; }
+    button:disabled { opacity: 0.3; cursor: not-allowed; }
+
+    #touch-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.3s;
+      cursor: pointer;
+      position: relative;
+    }
+
+    #touch-area.off { background: #2a0000; }
+    #touch-area.on { background: #002a00; }
+
+    #touch-area h1 {
+      font-size: 14px;
+      font-weight: 400;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      opacity: 0.6;
+      margin-bottom: 12px;
+    }
+
+    #intensity-label {
+      font-size: 72px;
+      font-weight: 700;
+      letter-spacing: -2px;
+      transition: opacity 0.3s;
+    }
+
+    #touch-area.off #intensity-label { opacity: 0.15; }
+
+    #instructions {
+      position: absolute;
+      bottom: 20px;
+      font-size: 11px;
+      color: #666;
+      text-align: center;
+      line-height: 1.8;
+    }
+
+    #intensity-bar {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      height: 4px;
+      background: #0f0;
+      transition: width 0.05s linear, opacity 0.3s;
+      width: 0%;
+    }
+
+    #touch-area.off #intensity-bar { opacity: 0.15; }
+
+    #log {
+      padding: 12px 20px;
+      background: #0a0a0a;
+      font-size: 11px;
+      color: #555;
+      max-height: 100px;
+      overflow-y: auto;
+      border-top: 1px solid #333;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="status-bar">
+    <div><span class="dot" id="conn-dot"></span><span id="conn-status">disconnected</span></div>
+    <div id="device-name">no device</div>
+  </div>
+
+  <div id="controls">
+    <button id="btn-connect">connect</button>
+    <button id="btn-devices" disabled>list devices (l)</button>
+    <button id="btn-stop" disabled>stop (b)</button>
+  </div>
+
+  <div id="touch-area" class="off">
+    <h1>intensity</h1>
+    <div id="intensity-label">0%</div>
+    <div id="intensity-bar"></div>
+    <div id="instructions">
+      click/tap to toggle on/off<br>
+      move mouse or drag to control intensity
+    </div>
+  </div>
+
+  <div id="log"></div>
+
+<script>
+  /*
+    Communicate to Intiface through websockets.
+
+    This is a simple HTML example.
+    No libraries needed — just raw websockets.
+    by Sabrina Verhage and Claude
+  */
+
+  // ── state ──
+  var socket = null;
+  var deviceOn = false;
+  var deviceIndex = 0; // change this if your device has a different index
+
+  // ── dom refs ──
+  var btnConnect = document.getElementById('btn-connect');
+  var btnDevices = document.getElementById('btn-devices');
+  var btnStop = document.getElementById('btn-stop');
+  var touchArea = document.getElementById('touch-area');
+  var intensityLabel = document.getElementById('intensity-label');
+  var intensityBar = document.getElementById('intensity-bar');
+  var connDot = document.getElementById('conn-dot');
+  var connStatus = document.getElementById('conn-status');
+  var deviceNameEl = document.getElementById('device-name');
+  var logEl = document.getElementById('log');
+
+  function log(msg) {
+    var line = document.createElement('div');
+    line.textContent = '> ' + msg;
+    logEl.appendChild(line);
+    logEl.scrollTop = logEl.scrollHeight;
+    console.log(msg);
+  }
+
+
+  // ══════════════════════════════════════════════
+  //  WEBSOCKET FUNCTIONS
+  //  (these match WSFunctions.pde from Processing)
+  // ══════════════════════════════════════════════
+
+  function RequestServerInfo() {
+    // MessageVersion 3 uses ScalarCmd instead of the deprecated VibrateCmd
+    var msg = [{ "RequestServerInfo": { "Id": 1, "ClientName": "Web Hackathon Client", "MessageVersion": 3 }}];
+    socket.send(JSON.stringify(msg));
+  }
+
+  function RequestDeviceList() {
+    var msg = [{ "RequestDeviceList": { "Id": 1 }}];
+    socket.send(JSON.stringify(msg));
+  }
+
+  function StartScanning() {
+    var msg = [{ "StartScanning": { "Id": 1 }}];
+    socket.send(JSON.stringify(msg));
+  }
+
+  function ScalarCmd(devicenum, speed) {
+    // ScalarCmd is the v3 replacement for VibrateCmd
+    var msg = [{ "ScalarCmd": {
+      "Id": 1,
+      "DeviceIndex": devicenum,
+      "Scalars": [{ "Index": 0, "Scalar": speed, "ActuatorType": "Vibrate" }]
+    }}];
+    socket.send(JSON.stringify(msg));
+  }
+
+  // keep VibrateCmd as an alias so the rest of the code still works
+  function VibrateCmd(devicenum, speed) {
+    ScalarCmd(devicenum, speed);
+  }
+
+  function StopDeviceCmd(devicenum) {
+    var msg = [{ "StopDeviceCmd": { "Id": 1, "DeviceIndex": devicenum }}];
+    socket.send(JSON.stringify(msg));
+  }
+
+
+  // ══════════════════════════════════════════════
+  //  WEBSOCKET EVENT HANDLER
+  //  (matches webSocketEvent() in WSFunctions.pde)
+  // ══════════════════════════════════════════════
+
+  function onMessage(event) {
+    var json = JSON.parse(event.data);
+
+    // loop through all messages in the array
+    for (var i = 0; i < json.length; i++) {
+      var received = json[i];
+      var msgType = Object.keys(received)[0];
+
+      // log everything except Ok (too spammy)
+      if (msgType !== "Ok") {
+        log("received: " + msgType + " " + JSON.stringify(received[msgType]).substring(0, 100));
+      }
+
+      if (msgType === "DeviceAdded") {
+        var info = received["DeviceAdded"];
+        log(">>> device added: " + info["DeviceName"] + " (index: " + info["DeviceIndex"] + ")");
+        deviceIndex = info["DeviceIndex"];
+        deviceNameEl.textContent = info["DeviceName"];
+        btnStop.disabled = false;
+      }
+
+      if (msgType === "DeviceRemoved") {
+        var info = received["DeviceRemoved"];
+        log(">>> device removed (index: " + info["DeviceIndex"] + ")");
+        deviceNameEl.textContent = "no device";
+      }
+
+      if (msgType === "DeviceList") {
+        var devices = received["DeviceList"]["Devices"];
+        if (devices && devices.length > 0) {
+          for (var d = 0; d < devices.length; d++) {
+            var devName = devices[d]["DeviceName"];
+            var devIdx = devices[d]["DeviceIndex"];
+            log(">>> device: " + devName + " (index: " + devIdx + ")");
+            deviceIndex = devIdx;
+            deviceNameEl.textContent = devName;
+          }
+          btnStop.disabled = false;
+        } else {
+          log("no devices found - make sure your device is connected in Intiface");
+        }
+      }
+
+      if (msgType === "Error") {
+        log("ERROR: " + received["Error"]["ErrorMessage"]);
+      }
+    }
+  }
+
+
+  // ══════════════════════════════════════════════
+  //  UI EVENTS
+  // ══════════════════════════════════════════════
+
+  // ── connect ──
+  btnConnect.addEventListener('click', function() {
+    try {
+      socket = new WebSocket("ws://localhost:12345");
+
+      socket.onopen = function() {
+        connDot.classList.add('connected');
+        connDot.classList.remove('error');
+        connStatus.textContent = 'connected';
+        btnDevices.disabled = false;
+        btnStop.disabled = false;
+        log('connected to Intiface Central');
+
+        // need to do this at startup (same as Processing setup)
+        RequestServerInfo();
+
+        // also start scanning automatically
+        setTimeout(function() { StartScanning(); }, 500);
+      };
+
+      socket.onmessage = onMessage;
+
+      socket.onerror = function() {
+        connDot.classList.add('error');
+        connStatus.textContent = 'error';
+        log('connection error - is Intiface Central running?');
+      };
+
+      socket.onclose = function() {
+        connDot.classList.remove('connected');
+        connDot.classList.add('error');
+        connStatus.textContent = 'disconnected';
+        log('disconnected');
+      };
+
+    } catch (e) {
+      log('connection failed: ' + e.message);
+    }
+  });
+
+  // ── list devices ──
+  btnDevices.addEventListener('click', function() {
+    if (socket) RequestDeviceList();
+  });
+
+  // ── stop ──
+  btnStop.addEventListener('click', function() {
+    if (socket) StopDeviceCmd(deviceIndex);
+    deviceOn = false;
+    touchArea.className = 'off';
+    updateIntensity(0);
+    log('device stopped');
+  });
+
+  // ── toggle on/off (click) ──
+  touchArea.addEventListener('click', function() {
+    deviceOn = !deviceOn;
+    touchArea.className = deviceOn ? 'on' : 'off';
+
+    if (!deviceOn && socket) {
+      StopDeviceCmd(deviceIndex);
+      updateIntensity(0);
+    }
+  });
+
+  // ── intensity control (mouse) ──
+  touchArea.addEventListener('mousemove', function(e) {
+    if (!deviceOn || !socket) return;
+    var rect = touchArea.getBoundingClientRect();
+    var pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    sendVibrate(pct);
+  });
+
+  // ── intensity control (touch / mobile) ──
+  touchArea.addEventListener('touchmove', function(e) {
+    if (!deviceOn || !socket) return;
+    e.preventDefault();
+    var rect = touchArea.getBoundingClientRect();
+    var pct = Math.max(0, Math.min(1, (e.touches[0].clientX - rect.left) / rect.width));
+    sendVibrate(pct);
+  }, { passive: false });
+
+  // ── keyboard shortcuts (same keys as Processing sketches) ──
+  document.addEventListener('keydown', function(e) {
+    if (!socket) return;
+    if (e.key === 'l') RequestDeviceList();
+    if (e.key === 'v') VibrateCmd(deviceIndex, Math.random());
+    if (e.key === 'b') {
+      StopDeviceCmd(deviceIndex);
+      deviceOn = false;
+      touchArea.className = 'off';
+      updateIntensity(0);
+    }
+  });
+
+
+  // ── throttled vibrate send ──
+  var lastSend = 0;
+  function sendVibrate(intensity) {
+    var now = Date.now();
+    if (now - lastSend < 50) return; // throttle to ~20/sec
+    lastSend = now;
+
+    updateIntensity(intensity);
+    VibrateCmd(deviceIndex, intensity);
+  }
+
+  function updateIntensity(val) {
+    var pct = Math.round(val * 100);
+    intensityLabel.textContent = pct + '%';
+    intensityBar.style.width = pct + '%';
+  }
+</script>
+
+</body>
+</html>
