@@ -2,7 +2,7 @@
 
 Simple example code for getting started with sex toy hacking. Four progressively more advanced examples across Arduino, Processing, HTML, and Python.
 
-These examples were created for the **Hacking Vibrators** workshop by [Sabrina Verhage](https://github.com/sabrinaverhage).
+These examples were created for the **Hacking Sex** workshop by [Sabrina Verhage](https://github.com/sabrinaverhage).
 
 ---
 
@@ -69,10 +69,6 @@ The examples connect to `ws://localhost:12345` which is the default Intiface Cen
 These examples are built on top of the [Buttplug](https://buttplug.io) intimate hardware control library and [Intiface Central](https://intiface.com/central/), created by [Kyle Machulis (qDot)](https://github.com/qdot). Buttplug is open-source (BSD 3-Clause) and supports 750+ devices across all major platforms.
 
 The Python example uses the official [`buttplug`](https://pypi.org/project/buttplug/) Python package. The Arduino examples are based on *Motor Control with a Transistor* by Scott Fitzgerald.
-
-**Support the Buttplug project:** [GitHub Sponsors](https://github.com/sponsors/qdot) · [Patreon](https://patreon.com/qdot) · [Ko-Fi](https://ko-fi.com/qdot76367)
-
-**Resources:** [Developer Guide](https://buttplug.io/docs/dev-guide/) · [Protocol Spec](https://buttplug.io/docs/spec/) · [IoST Index](https://iostindex.com) · [Awesome Buttplug](https://github.com/buttplugio/awesome-buttplug) · [Discord](https://discord.buttplug.io)
 
 ---
 
